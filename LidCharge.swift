@@ -9,6 +9,7 @@
 
 import SwiftUI
 import AppKit
+import Combine
 import IOKit
 import IOKit.pwr_mgt
 import IOKit.ps
@@ -99,6 +100,9 @@ final class Controller: ObservableObject {
     @Published var battery = BatteryInfo()
     @Published var appliedLimit: Int?
     @Published var shortcutsOK = true
+    @Published var availableShortcuts: Set<String> = []
+    @Published var checkingShortcuts = false
+    @Published var copiedText: String?
     @Published var lastError: String?
     @Published var log: [String] = []
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -285,12 +289,27 @@ final class Controller: ObservableObject {
         checkShortcuts()
     }
 
-    func checkShortcuts() {
+    func checkShortcuts(completion: (() -> Void)? = nil) {
+        checkingShortcuts = true
         DispatchQueue.global(qos: .utility).async {
             let out = runShortcuts(["list"], timeout: 10).output
             let names = Set(out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
-            let ok = names.contains(Self.limitedShortcut) && names.contains(Self.fullShortcut)
-            DispatchQueue.main.async { self.shortcutsOK = ok }
+            let found = Set([Self.limitedShortcut, Self.fullShortcut].filter { names.contains($0) })
+            DispatchQueue.main.async {
+                self.availableShortcuts = found
+                self.shortcutsOK = found.count == 2
+                self.checkingShortcuts = false
+                completion?()
+            }
+        }
+    }
+
+    func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copiedText = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            if self.copiedText == text { self.copiedText = nil }
         }
     }
 
@@ -363,6 +382,12 @@ struct InfoRow: View {
 
 struct PanelView: View {
     @EnvironmentObject var c: Controller
+    @Environment(\.openWindow) private var openWindow
+
+    private func openSetup() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: "setup")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -410,6 +435,14 @@ struct PanelView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(!c.enabled)
+
+                Button {
+                    openSetup()
+                } label: {
+                    Label("Настроить команды…", systemImage: "wrench.and.screwdriver")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
 
             Text("«Держать 80%» фиксирует лимит 80% и при закрытой крышке — например, когда Mac закрыт и работает от внешнего монитора.")
@@ -418,14 +451,11 @@ struct PanelView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if !c.shortcutsOK {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Не найдены быстрые команды", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("Создайте в «Командах» \(Controller.limitedShortcut) и \(Controller.fullShortcut) с действием «Задать лимит зарядки» (80% и 100%).")
-                        .font(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Открыть «Команды»") { c.openShortcuts() }
-                }
+                Label("Не найдены Быстрые команды \(Controller.limitedShortcut) и \(Controller.fullShortcut)",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let e = c.lastError {
@@ -459,6 +489,133 @@ struct PanelView: View {
     }
 }
 
+// MARK: - Настройка команд
+
+struct SetupView: View {
+    @EnvironmentObject var c: Controller
+
+    private static let commandNames = [Controller.limitedShortcut, Controller.fullShortcut]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Команды для лимита зарядки").font(.title3.bold())
+                Text("LidCharge меняет лимит через две Быстрые команды. Создайте их один раз — приложение проверит, что они на месте.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(Self.commandNames, id: \.self) { name in
+                    HStack(spacing: 10) {
+                        Image(systemName: c.availableShortcuts.contains(name) ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(c.availableShortcuts.contains(name) ? .green : .secondary)
+                        Text(name).font(.body.monospaced())
+                        Spacer()
+                        Text(c.availableShortcuts.contains(name) ? "найдена" : "не найдена")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            c.copyToPasteboard(name)
+                        } label: {
+                            Image(systemName: c.copiedText == name ? "checkmark.circle.fill" : "doc.on.doc")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Скопировать имя команды")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        c.checkShortcuts()
+                    } label: {
+                        Label(c.checkingShortcuts ? "Проверяю…" : "Проверить снова", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(c.checkingShortcuts)
+
+                    Button {
+                        c.openShortcuts()
+                    } label: {
+                        Label("Открыть «Команды»", systemImage: "arrow.up.forward.app")
+                    }
+                    Spacer()
+                }
+            }
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Как создать команду").font(.headline)
+                    step(1, "Откройте «Команды» и нажмите «＋», чтобы создать новую команду.")
+                    step(2, "Добавьте действие «Задать лимит зарядки» (Set Charging Limit) — найдите его поиском по действиям.")
+                    step(3, "Выберите 80% и назовите команду ChargeLimit80. Имя должно совпадать точно, без пробелов.")
+                    step(4, "Повторите то же с 100% и именем ChargeLimit100.")
+                    Text("Когда вернётесь в приложение, статус обновится сам. Команды хранятся в «Командах» и переживают перезапуск.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Divider()
+
+            Toggle("Запускать при входе в систему",
+                   isOn: Binding(get: { c.launchAtLogin }, set: { c.setLaunchAtLogin($0) }))
+
+            HStack(spacing: 10) {
+                Button {
+                    c.copyToPasteboard(instructionsText)
+                } label: {
+                    Label("Скопировать инструкцию", systemImage: "doc.on.doc")
+                }
+                if c.copiedText == instructionsText {
+                    Text("Скопировано").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Закрыть") { NSApp.keyWindow?.close() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 600)
+        .onAppear {
+            c.refresh()
+            c.checkShortcuts()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            c.checkShortcuts()
+        }
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(number)")
+                .font(.callout.weight(.semibold))
+                .frame(width: 22, height: 22)
+                .background(.quaternary, in: Circle())
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var instructionsText: String {
+        """
+        LidCharge: как создать Быстрые команды
+        1. Откройте «Команды» и нажмите «＋».
+        2. Добавьте действие «Задать лимит зарядки» (Set Charging Limit).
+        3. Для первой команды: лимит 80%, имя ChargeLimit80.
+        4. Для второй: лимит 100%, имя ChargeLimit100.
+        Имена должны совпадать точно. Затем откройте LidCharge — он найдёт команды сам.
+        """
+    }
+}
+
 @main
 struct LidChargeApp: App {
     @StateObject private var controller = Controller()
@@ -470,5 +627,11 @@ struct LidChargeApp: App {
             Image(systemName: controller.menuIcon)
         }
         .menuBarExtraStyle(.window)
+
+        Window("Настройка команд", id: "setup") {
+            SetupView().environmentObject(controller)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
     }
 }

@@ -10,9 +10,9 @@ INSTALL=1
 
 APP="LidCharge.app"
 
-# Версия бандла: можно переопределить из CI (тег релиза), по умолчанию — 1.1 / 2
-VERSION="${LIDCHARGE_VERSION:-1.1}"
-BUILD_NUMBER="${LIDCHARGE_BUILD:-2}"
+# Версия бандла: можно переопределить из CI (тег релиза), по умолчанию — 1.2 / 3
+VERSION="${LIDCHARGE_VERSION:-1.2}"
+BUILD_NUMBER="${LIDCHARGE_BUILD:-3}"
 
 # Проверки
 [[ "$(uname -m)" == "arm64" ]] || { echo "❌ Нужен Mac на Apple silicon."; exit 1; }
