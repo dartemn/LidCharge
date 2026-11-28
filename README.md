@@ -6,7 +6,10 @@
 
 ## Скачать
 
-**[Готовое приложение — LidCharge 1.1 (arm64, .zip)](https://github.com/dartemn/LidCharge/releases/latest)**
+**Скачать готовое приложение (arm64, .zip):**
+
+- страница релиза: [github.com/dartemn/LidCharge/releases/latest](https://github.com/dartemn/LidCharge/releases/latest)
+- прямая ссылка на файл: [LidCharge.zip](https://github.com/dartemn/LidCharge/releases/latest/download/LidCharge.zip)
 
 1. Распакуйте архив и перетащите `LidCharge.app` в «Программы».
 2. Запустите. Первый запуск macOS заблокирует: приложение подписано ad-hoc, без нотаризации Apple.
