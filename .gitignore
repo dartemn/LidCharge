@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+._*
+
+# Собранное приложение (собирается локально: bash build.sh)
+build/
+*.app
+*.dSYM/
+
+# Xcode / SwiftPM
+xcuserdata/
+.swiftpm/
+.build/
