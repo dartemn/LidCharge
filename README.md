@@ -1,5 +1,7 @@
 # LidCharge — «Умная зарядка» для macOS
 
+[![CI](https://github.com/dartemn/LidCharge/actions/workflows/ci.yml/badge.svg)](https://github.com/dartemn/LidCharge/actions/workflows/ci.yml)
+
 Приложение в строке меню, которое управляет лимитом зарядки MacBook через штатный механизм macOS и две Быстрые команды.
 
 Раньше лимит зависел только от крышки: открыта — 80%, закрыта — 100%. Теперь есть отдельный режим, который держит 80% даже при закрытой крышке.
@@ -29,6 +31,12 @@ bash build.sh --build-only  # только собрать в ./build, ничег
 
 Скрипт компилирует `LidCharge.swift` через `swiftc`, собирает `LidCharge.app`, подписывает ad-hoc и копирует в `/Applications`, после чего запускает. Предыдущий экземпляр завершается автоматически.
 
+Версию бандла можно переопределить без правки скрипта:
+
+```bash
+LIDCHARGE_VERSION=1.2 LIDCHARGE_BUILD=5 bash build.sh --build-only
+```
+
 ## Режимы
 
 | Режим | Когда применяется |
@@ -57,6 +65,10 @@ bash build.sh --build-only  # только собрать в ./build, ничег
 - Лимит выставляется запуском `/usr/bin/shortcuts run ChargeLimit80|ChargeLimit100` в отдельной последовательной очереди.
 - Настройки хранятся в `UserDefaults` (bundle id `local.lidcharge`).
 - Автозапуск — через `SMAppService`.
+
+## Автоматизация
+
+В репозитории работают GitHub Actions: проверка сборки на каждый push и pull request, а по тегу `v*` — автоматическая сборка и черновик релиза с приложением. Как это устроено и как выпускать релизы — [docs/automation.md](docs/automation.md).
 
 ## Приватность
 

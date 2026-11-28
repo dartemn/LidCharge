@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза, например v1.2 (должен начинаться с v)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Сборка релиза
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Определить тег и версию
+        id: tag
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${DISPATCH_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          [[ "$TAG" == v* ]] || { echo "❌ Тег должен начинаться с v: $TAG"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "Релиз $TAG, версия ${TAG#v}"
+
+      - name: Собрать приложение
+        env:
+          LIDCHARGE_VERSION: ${{ steps.tag.outputs.version }}
+          LIDCHARGE_BUILD: ${{ github.run_number }}
+        run: bash build.sh --build-only
+
+      - name: Проверить версию и подпись
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          APP="build/LidCharge.app"
+          codesign --verify --deep --strict "$APP"
+          GOT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+          [[ "$GOT" == "$VERSION" ]] || { echo "❌ Версия бандла $GOT не совпадает с тегом $VERSION"; exit 1; }
+
+      - name: Упаковать
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent build/LidCharge.app build/LidCharge.zip
+          shasum -a 256 build/LidCharge.zip > build/LidCharge.zip.sha256
+          cat build/LidCharge.zip.sha256
+
+      - name: Создать черновик релиза
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Релиз $TAG уже существует — обновляю вложение и заметки."
+            gh release upload "$TAG" build/LidCharge.zip --clobber
+          else
+            gh release create "$TAG" build/LidCharge.zip \
+              --title "LidCharge ${VERSION}" \
+              --draft \
+              --generate-notes
+          fi
+
+          # Дописываем в заметки установку и контрольную сумму архива.
+          NOTES="$(gh release view "$TAG" --json body -q .body)"
+          SHA="$(cat build/LidCharge.zip.sha256)"
+          NOTES+=$(printf '\n\n## Установка\n1. Распаковать `LidCharge.zip` и перенести `LidCharge.app` в «Программы».\n2. Первый запуск: Системные настройки → «Конфиденциальность и безопасность» → «Всё равно открыть» (подпись ad-hoc, без нотаризации Apple).\n3. Создать Быстрые команды `ChargeLimit80` и `ChargeLimit100` с действием «Задать лимит зарядки».\n\n## Проверка файла\n```\n%s\n```\n' "$SHA")
+          gh release edit "$TAG" --notes "$NOTES"
+
+          echo "✅ Готово: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG} (черновик — опубликуйте вручную)"

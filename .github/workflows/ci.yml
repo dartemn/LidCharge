@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Сборка
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Проверить скрипт сборки
+        run: bash -n build.sh
+
+      - name: Собрать приложение
+        run: bash build.sh --build-only
+
+      - name: Проверить бандл
+        run: |
+          set -euo pipefail
+          APP="build/LidCharge.app"
+          test -x "$APP/Contents/MacOS/LidCharge"
+          codesign --verify --deep --strict "$APP"
+          ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+          [[ "$ID" == "local.lidcharge" ]] || { echo "❌ Неверный bundle id: $ID"; exit 1; }
+          file "$APP/Contents/MacOS/LidCharge" | grep -q arm64
+          echo "✅ Версия $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
